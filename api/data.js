@@ -32,7 +32,7 @@ module.exports = async (req, res) => {
       kv.forEach(x => (o[x.k] = x.v));
       led.forEach(x => (ledger[x.id] = x.c));
       cp.forEach(x => (copy[x.k] = x.v));
-      return res.json({ ...(o.data || {}), ledger, copy, pii, rev, vis, spend: o.spend || null, rules: o.rules || null, changes: o.changes || [], updated: o.updated || 0 });
+      return res.json({ ...(o.data || {}), ledger, copy, pii, rev, vis, spend: o.spend || null, rules: o.rules || null, changes: o.changes || [], adstatus: o.adstatus || { m: {}, f: {} }, updated: o.updated || 0 });
     }
     if (req.method === 'POST') {
       const b = req.body || {};
@@ -63,6 +63,14 @@ module.exports = async (req, res) => {
         await sql`insert into kv (k, v) values ('rules', ${JSON.stringify(b.rules)}::jsonb) on conflict (k) do update set v = excluded.v`;
       if (b.changes)
         await sql`insert into kv (k, v) values ('changes', ${JSON.stringify(b.changes)}::jsonb) on conflict (k) do update set v = excluded.v`;
+      if (b.adstatusF || b.adstatusM) {
+        const cur = (await sql`select v from kv where k = 'adstatus'`)[0];
+        const st = (cur && cur.v) || {};
+        st.m = st.m || {}; st.f = st.f || {};
+        if (b.adstatusF) Object.assign(st.f, b.adstatusF);
+        if (b.adstatusM) { if (b.adstatusM.v) st.m[b.adstatusM.k] = b.adstatusM.v; else delete st.m[b.adstatusM.k]; }
+        await sql`insert into kv (k, v) values ('adstatus', ${JSON.stringify(st)}::jsonb) on conflict (k) do update set v = excluded.v`;
+      }
       if (b.rev) {
         if (Number(b.rev.amt) > 0)
           await sql`insert into revenue (id, amt, src) values (${String(b.rev.id)}, ${Number(b.rev.amt)}, 'manual') on conflict (id) do update set amt = excluded.amt, src = 'manual'`;
