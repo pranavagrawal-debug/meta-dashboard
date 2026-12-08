@@ -206,7 +206,7 @@ $('ll').innerHTML=leadPanel()}
 
 const GM={leads:r=>true,good:r=>G(r[2]),c:r=>r[2]=='C',v:r=>GLAST[r[4]]===r&&!!GGO[r[4]],paid:r=>GLAST[r[4]]===r&&GGO[r[4]]=='paid',free:r=>GLAST[r[4]]===r&&GGO[r[4]]=='free',rev:r=>GLAST[r[4]]===r&&(+GGR[r[4]]||0)>0},GML={leads:'Leads',good:'Good leads',c:'Converted',v:'OPD visited',paid:'OPD paid',free:'OPD free',rev:'Leads with revenue'};
 function gLk(t,k,m,name){GLR.push({k,m,name});return`<a class="lk" onclick="gOpen(${GLR.length-1})">${t}</a>`}
-const gKey=n=>GCODES.length?(GCODES.find(c=>nk(n).includes(nk(c)))||null):n;
+const gz=t=>String(t).toLowerCase().replace(/[^a-z0-9]/g,''),gKey=n=>GCODES.length?(GCODES.find(c=>gz(c)&&gz(n).includes(gz(c)))||null):n;
 async function gSetCodes(v){GCODES=v.split(/[,\n]/).map(x=>x.trim()).filter(Boolean);try{await api('POST',{gcodes:GCODES})}catch(e){$('gcn').textContent=e.message}GLS=null;gtab()}
 function gOpen(i){GLS=GLR[i];gtab();$('gl').scrollIntoView({behavior:'smooth'})}
 function gPanel(){if(!GLS)return'';const rs=GGD.R.filter(r=>r[0]<W&&(GLS.k==null||(gKey(GGD.C[r[1]])!=null&&nk(gKey(GGD.C[r[1]]))==GLS.k))&&(GLS.k!=null||gKey(GGD.C[r[1]])!=null)&&GM[GLS.m](r)).sort((x,y)=>x[0]-y[0]);
