@@ -103,14 +103,14 @@ D.R.forEach(r=>{const p=PII[r[11]]&&PII[r[11]][1];if(p)(LP[p]=LP[p]||[]).push({i
 const best=(a)=>a.reduce((x,y)=>y.day>x.day||(y.day==x.day&&y.c&&!x.c)?y:x);
 const bulk={},pts=new Set(),U=[],iso=d=>new Date(d*864e5).toISOString().slice(0,10);let hit=0,early=0,oth=0,other=new Set();
 let skipped=0,pre=0;const cntPre=$('rpre').checked;
-T.rows.forEach(r=>{const p=ph(r[T.pc]),a=num(r[T.ac]);if(p.length<10||!a)return;if(T.sc>=0&&/draft|cancel|void|reject/i.test(String(r[T.sc]))){skipped+=a;return}const L=LP[p];if(!L){other.add(p);oth+=a;U.push([p,T.dc>=0?String(r[T.dc]):'',a,'Phone is not in your Meta leads']);return}
+T.rows.forEach(r=>{const p=ph(r[T.pc]),a=num(r[T.ac]);if(p.length<10||!a)return;if(T.sc>=0&&/cancel|void|reject/i.test(String(r[T.sc]))){skipped+=a;return}const L=LP[p];if(!L){other.add(p);oth+=a;U.push([p,T.dc>=0?String(r[T.dc]):'',a,'Phone is not in your Meta leads']);return}
 const d=T.dc>=0?pd(r[T.dc]):null;let l;
 if(d!=null){const c=L.filter(x=>x.day<=d);if(!c.length){if(!cntPre){early+=a;U.push([p,String(r[T.dc]),a,'Paid before the patient\'s first Meta lead ('+iso(Math.min(...L.map(x=>x.day)))+')']);return}pre+=a;l=L.reduce((x,y)=>y.day<x.day?y:x)}else l=best(c)}else{const c=L.filter(x=>x.c);l=best(c.length?c:L)}
 bulk[l.id]=(bulk[l.id]||0)+a;hit+=a;pts.add(p)});
 Object.keys(bulk).forEach(k=>{if(bulk[k]<=0)delete bulk[k]});
 if(!Object.keys(bulk).length)throw new Error('no phone numbers matched your leads. Re-upload the Meta live sheet and lead dump once so phone numbers are saved, then try again.');
 await api('POST',{revBulk:bulk});await load();UL=U;$('rdl').style.display=U.length?'':'none';
-$('rn').textContent=`Used columns "${T.ph}" (phone), "${T.am}" (amount)${T.dc>=0?', "'+T.dn+'" (date)':', no date column'}. File total ${inr(hit+early+oth)}: ${inr(hit)} given to ${Object.keys(bulk).length} leads (${pts.size} patients), ${inr(pre)} of it was paid before the patient's first Meta lead and counted anyway, ${inr(early)} paid before the first Meta lead and left out, ${inr(oth)} from ${other.size} phone numbers that aren't Meta leads${T.sc>=0?', and '+inr(skipped)+' skipped because the status column says draft, cancelled or void':''}. Revenue from an earlier file upload was replaced; revenue you typed by hand is kept.`}catch(e){$('rn').textContent='Revenue upload failed: '+e.message}}
+$('rn').textContent=`Used columns "${T.ph}" (phone), "${T.am}" (amount)${T.dc>=0?', "'+T.dn+'" (date)':', no date column'}. File total ${inr(hit+early+oth)}: ${inr(hit)} given to ${Object.keys(bulk).length} leads (${pts.size} patients), ${inr(pre)} of it was paid before the patient's first Meta lead and counted anyway, ${inr(early)} paid before the first Meta lead and left out, ${inr(oth)} from ${other.size} phone numbers that aren't Meta leads${T.sc>=0?', and '+inr(skipped)+' skipped because the status column says cancelled, void or rejected (draft bills are counted)':''}. Revenue from an earlier file upload was replaced; revenue you typed by hand is kept.`}catch(e){$('rn').textContent='Revenue upload failed: '+e.message}}
 async function upSpend(f){if(!f)return;$('sn').textContent='Processing…';try{
 const wb=XLSX.read(await f.arrayBuffer(),{type:'array'}),sn=wb.SheetNames.find(n=>/raw/i.test(n))||wb.SheetNames[0],AR=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''});
 const lc=c=>String(c).trim().toLowerCase(),hi=AR.findIndex(r=>r.some(c=>lc(c)=='campaign name')&&r.some(c=>lc(c).startsWith('amount spent')));
@@ -248,7 +248,7 @@ async function upGBill(f){if(!f)return;$('gbn').textContent='Processing…';try{
 const T=await gTbl(f,r=>r.some(c=>/phone|mobile|contact/.test(c))),ip=T.H.findIndex(h=>/phone|mobile|contact/.test(glc(h)));let ia=-1;
 for(const re of [/^net (amount|payable)/,/^(bill|total|paid) amount/,/^amount( paid)?$/,/^(net|total|paid)$/,/amount/,/bill|net|total|paid/]){ia=T.H.findIndex(h=>re.test(glc(h)));if(ia>=0)break}
 if(ia<0)throw new Error('no amount column found. Columns found: '+T.H.filter(Boolean).join(', '));
-const isc=T.H.findIndex((h,j)=>j!=ip&&j!=ia&&/status/.test(glc(h))&&!/payment mode/.test(glc(h)));const mp={};T.rows.forEach(r=>{const p=gph(r[ip]);if(p.length<10)return;if(isc>=0&&/draft|cancel|void|reject/i.test(String(r[isc])))return;mp[p]=(mp[p]||0)+gnum(r[ia])});
+const isc=T.H.findIndex((h,j)=>j!=ip&&j!=ia&&/status/.test(glc(h))&&!/payment mode/.test(glc(h)));const mp={};T.rows.forEach(r=>{const p=gph(r[ip]);if(p.length<10)return;if(isc>=0&&/cancel|void|reject/i.test(String(r[isc])))return;mp[p]=(mp[p]||0)+gnum(r[ia])});
 const ks=Object.keys(mp).filter(k=>mp[k]>0);if(!ks.length)throw new Error('no rows with a phone and an amount.');
 const gp=new Set(GGD.R.map(r=>r[4])),out={};ks.forEach(k=>out[k]=+mp[k].toFixed(2));
 await api('POST',{grev:out});await load();
