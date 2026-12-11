@@ -95,6 +95,9 @@ module.exports = async (req, res) => {
         if (ids.length)
           await sql`insert into revenue (id, amt, src) select i, a, 'file' from unnest(${ids}::text[], ${ids.map(k => Number(b.revBulk[k]))}::numeric[]) as t(i, a) on conflict (id) do nothing`;
       }
+      if (Array.isArray(b.copyBulk))
+        for (const x of b.copyBulk)
+          await sql`insert into copy (k, v) values (${x.k}, ${JSON.stringify(x.v)}::jsonb) on conflict (k) do update set v = excluded.v`;
       if (b.copy)
         await sql`insert into copy (k, v) values (${b.copy.k}, ${JSON.stringify(b.copy.v)}::jsonb) on conflict (k) do update set v = excluded.v`;
       return res.json({ ok: true });
