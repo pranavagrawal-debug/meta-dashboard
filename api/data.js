@@ -10,6 +10,7 @@ const init = () => ready || (ready = (async () => {
   await sql`alter table revenue add column if not exists src text`;
   await sql`create table if not exists visited (id text primary key, src text)`;
   await sql`create table if not exists pii (id text primary key, n text, p text)`;
+  await sql`create table if not exists creative (k text primary key, v jsonb)`;
 })().catch(e => { ready = null; throw e; }));
 
 module.exports = async (req, res) => {
@@ -18,6 +19,10 @@ module.exports = async (req, res) => {
   try {
     await init();
     if (req.method === 'GET') {
+      if (req.query && req.query.creative) {
+        const r = (await sql`select v from creative where k = ${String(req.query.creative)}`)[0];
+        return res.json(r ? r.v : {});
+      }
       const kv = await sql`select k, v from kv`;
       const led = await sql`select id, c from ledger`;
       const cp = await sql`select k, v from copy`;
@@ -32,7 +37,10 @@ module.exports = async (req, res) => {
       kv.forEach(x => (o[x.k] = x.v));
       led.forEach(x => (ledger[x.id] = x.c));
       cp.forEach(x => (copy[x.k] = x.v));
-      return res.json({ ...(o.data || {}), ledger, copy, pii, rev, vis, spend: o.spend || null, rules: o.rules || null, changes: o.changes || [], adstatus: o.adstatus || { m: {}, f: {} }, google: o.google || null, gspend: o.gspend || null, grev: o.grev || {}, gcodes: o.gcodes || null, gopd: o.gopd || {}, updated: o.updated || 0 });
+      const cr = await sql`select k, v - 'frames' as v, jsonb_array_length(coalesce(v->'frames','[]'::jsonb)) as n from creative`;
+      const cre = {};
+      cr.forEach(x => (cre[x.k] = { ...x.v, n: x.n }));
+      return res.json({ ...(o.data || {}), cre, ledger, copy, pii, rev, vis, spend: o.spend || null, rules: o.rules || null, changes: o.changes || [], adstatus: o.adstatus || { m: {}, f: {} }, google: o.google || null, gspend: o.gspend || null, grev: o.grev || {}, gcodes: o.gcodes || null, gopd: o.gopd || {}, updated: o.updated || 0 });
     }
     if (req.method === 'POST') {
       const b = req.body || {};
@@ -98,6 +106,33 @@ module.exports = async (req, res) => {
       if (Array.isArray(b.copyBulk))
         for (const x of b.copyBulk)
           await sql`insert into copy (k, v) values (${x.k}, ${JSON.stringify(x.v)}::jsonb) on conflict (k) do update set v = excluded.v`;
+      if (b.creative)
+        await sql`insert into creative (k, v) values (${b.creative.k}, ${JSON.stringify(b.creative.v)}::jsonb) on conflict (k) do update set v = excluded.v`;
+      if (b.creativeDel)
+        await sql`delete from creative where k = ${String(b.creativeDel)}`;
+      if (b.analyze) {
+        const key = process.env.ANTHROPIC_API_KEY;
+        if (!key) return res.status(400).json({ error: 'Analysis needs an ANTHROPIC_API_KEY environment variable in Vercel (Settings > Environment Variables). Add it and redeploy.' });
+        const row = (await sql`select v from creative where k = ${String(b.analyze)}`)[0];
+        if (!row || !(row.v.frames || []).length) return res.status(400).json({ error: 'No creative uploaded for this ad.' });
+        const v = row.v, ctx = b.ctx || {};
+        const content = v.frames.map(f => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: String(f).split(',')[1] } }));
+        content.push({ type: 'text', text: 'You are reviewing a Meta ad creative for a cosmetic surgery hospital in India (rhinoplasty, liposuction, gynecomastia, facelift, lipoma, etc). ' + (v.type === 'video' ? 'The images are 3 frames from one video ad (start, middle, end).' : 'The image is a static ad.') + ' Ad name: ' + String(ctx.name || '') + '. Ad copy: ' + String(ctx.text || 'not provided') + '. Judge what the viewer SEES in the creative itself, mainly the first frame and on-screen text, not the ad copy. Reply with JSON only, no markdown: {"hooks":[1 to 3 of "Price-led","Doctor-led","Before/After","Offer","Educational","Testimonial","Problem-aware","Other"],"format":"Video" or "Image" or "Carousel","price":"Price shown" only if a rupee price is visible in the creative, else "No price","first_frame":"one sentence: what the first frame shows and its on-screen text","why":"one sentence on why these hooks"}' });
+        const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: process.env.ANALYZE_MODEL || 'claude-sonnet-5-5', max_tokens: 600, messages: [{ role: 'user', content }] }) });
+        const j = await r.json();
+        if (!r.ok) return res.status(502).json({ error: 'Analysis failed: ' + ((j.error && j.error.message) || r.status) });
+        const t = ((j.content || []).find(x => x.type === 'text') || {}).text || '';
+        const m = t.match(/\{[\s\S]*\}/);
+        let a;
+        try { a = JSON.parse(m[0]); } catch (e) { return res.status(502).json({ error: 'Analysis returned an unreadable answer. Try again.' }); }
+        const HKS = ['Price-led', 'Doctor-led', 'Before/After', 'Offer', 'Educational', 'Testimonial', 'Problem-aware', 'Other'];
+        a.hooks = (Array.isArray(a.hooks) ? a.hooks : []).filter(h => HKS.includes(h));
+        if (v.type === 'video') a.format = 'Video';
+        a.at = Date.now();
+        v.analysis = a;
+        await sql`update creative set v = ${JSON.stringify(v)}::jsonb where k = ${String(b.analyze)}`;
+        return res.json({ ok: true, analysis: a });
+      }
       if (b.copy)
         await sql`insert into copy (k, v) values (${b.copy.k}, ${JSON.stringify(b.copy.v)}::jsonb) on conflict (k) do update set v = excluded.v`;
       return res.json({ ok: true });
