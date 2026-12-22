@@ -1,6 +1,7 @@
 const { neon } = require('@neondatabase/serverless');
 const sql = neon(process.env.DATABASE_URL || process.env.POSTGRES_URL);
 const RK = { I: 1, C: 2 };
+const isIPD = (st, sub) => { const t = (String(st || '') + ' ' + String(sub || '')).toUpperCase().replace(/[_\s:]+/g, ' '); return t.includes('CLOSED') && t.includes('SUCCESSFULLY TREATED'); };
 let ready;
 const init = () => ready || (ready = (async () => {
   await sql`create table if not exists kv (k text primary key, v jsonb)`;
@@ -11,6 +12,7 @@ const init = () => ready || (ready = (async () => {
   await sql`create table if not exists visited (id text primary key, src text)`;
   await sql`create table if not exists pii (id text primary key, n text, p text)`;
   await sql`create table if not exists creative (k text primary key, v jsonb)`;
+  await sql`create table if not exists ipd (id text primary key)`;
 })().catch(e => { ready = null; throw e; }));
 
 module.exports = async (req, res) => {
@@ -37,10 +39,11 @@ module.exports = async (req, res) => {
       kv.forEach(x => (o[x.k] = x.v));
       led.forEach(x => (ledger[x.id] = x.c));
       cp.forEach(x => (copy[x.k] = x.v));
+      const ip = await sql`select id from ipd`;
       const cr = await sql`select k, v - 'frames' as v, jsonb_array_length(coalesce(v->'frames','[]'::jsonb)) as n from creative`;
       const cre = {};
       cr.forEach(x => (cre[x.k] = { ...x.v, n: x.n }));
-      return res.json({ ...(o.data || {}), cre, ledger, copy, pii, rev, vis, spend: o.spend || null, rules: o.rules || null, changes: o.changes || [], adstatus: o.adstatus || { m: {}, f: {} }, google: o.google || null, gspend: o.gspend || null, grev: o.grev || {}, gcodes: o.gcodes || null, gopd: o.gopd || {}, updated: o.updated || 0 });
+      return res.json({ ...(o.data || {}), ipd: ip.map(x => x.id), cre, ledger, copy, pii, rev, vis, spend: o.spend || null, rules: o.rules || null, changes: o.changes || [], adstatus: o.adstatus || { m: {}, f: {} }, google: o.google || null, gspend: o.gspend || null, grev: o.grev || {}, gcodes: o.gcodes || null, gopd: o.gopd || {}, updated: o.updated || 0 });
     }
     if (req.method === 'POST') {
       const b = req.body || {};
@@ -62,6 +65,9 @@ module.exports = async (req, res) => {
         const pk = Object.keys(b.pii || {});
         if (pk.length)
           await sql`insert into pii (id, n, p) select * from unnest(${pk}::text[], ${pk.map(k => String(b.pii[k][0] || ''))}::text[], ${pk.map(k => String(b.pii[k][1] || ''))}::text[]) on conflict (id) do update set n = excluded.n, p = excluded.p`;
+        const iids = b.R.filter(x => isIPD(x[8], x[9])).map(x => String(x[11]));
+        if (iids.length)
+          await sql`insert into ipd (id) select i from unnest(${iids}::text[]) as t(i) on conflict (id) do nothing`;
         await sql`insert into kv (k, v) values ('data', ${JSON.stringify({ C: b.C, S: b.S, A: b.A, R: b.R })}::jsonb) on conflict (k) do update set v = excluded.v`;
         await sql`insert into kv (k, v) values ('updated', ${JSON.stringify(Date.now())}::jsonb) on conflict (k) do update set v = excluded.v`;
       }
@@ -81,6 +87,11 @@ module.exports = async (req, res) => {
       }
       if (Array.isArray(b.gcodes))
         await sql`insert into kv (k, v) values ('gcodes', ${JSON.stringify(b.gcodes)}::jsonb) on conflict (k) do update set v = excluded.v`;
+      if (b.google && Array.isArray(b.google.R)) {
+        const gids = b.google.R.filter(x => isIPD(x[6], x[7])).map(x => String(x[9]));
+        if (gids.length)
+          await sql`insert into ipd (id) select i from unnest(${gids}::text[]) as t(i) on conflict (id) do nothing`;
+      }
       for (const key of ['google', 'gspend'])
         if (b[key])
           await sql`insert into kv (k, v) values (${key}, ${JSON.stringify(b[key])}::jsonb) on conflict (k) do update set v = excluded.v`;
